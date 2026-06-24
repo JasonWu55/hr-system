@@ -1,0 +1,17 @@
+# Agno v2 HR agent core. Pin agno to the v2 line (v2 was a full rewrite).
+agno>=2,<3
+openai>=1.40
+ollama>=0.3
+# Vector DB for RAG. LanceDb is the default (hybrid search needs tantivy).
+# chromadb is an optional CPU-only fallback selectable via VECTOR_DB=chroma
+# (LanceDb's prebuilt wheels require AVX2; see 05-agent-core progress notes).
+lancedb>=0.13
+tantivy>=0.22
+chromadb>=0.5
+# MCP client (streamable-http) used by agno MCPTools.
+mcp>=1.0
+# Agno's SqliteDb session storage is built on SQLAlchemy (not pulled in
+# transitively by agno's base install).
+sqlalchemy>=2.0
+# Telegram bot front-end (v22 line is fully async; pin to the 22.x series).
+python-telegram-bot>=22,<23

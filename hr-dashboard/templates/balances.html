@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Balances · HR Dashboard{% endblock %}
+{% block heading %}Leave Balances{% endblock %}
+{% block content %}
+<div x-data="balances()" x-init="loadEmployees()">
+
+  <div class="mb-6">
+    <h2 class="text-lg font-semibold text-ink">Leave balances</h2>
+    <p class="mt-1 text-sm text-muted">Select an employee to see remaining days per leave type for the current year.</p>
+  </div>
+
+  <div class="mb-6 max-w-sm">
+    <label for="bal-emp" class="mb-1.5 block text-sm font-medium text-ink">Employee</label>
+    <select id="bal-emp" x-model="employeeId" @change="loadBalances()"
+            class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20">
+      <option value="">Choose an employee…</option>
+      <template x-for="e in employees" :key="e.id"><option :value="e.id" x-text="e.name + ' · ' + e.department"></option></template>
+    </select>
+  </div>
+
+  <!-- prompt -->
+  <div x-show="!loading && !error && !employeeId" x-cloak class="flex flex-col items-center gap-2 rounded-xl border border-dashed border-line bg-surface px-5 py-14 text-center">
+    <i data-lucide="gauge" class="h-7 w-7 text-muted"></i>
+    <p class="text-sm text-muted">Choose an employee above to see their leave balances.</p>
+  </div>
+
+  <!-- skeleton -->
+  <div x-show="loading" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <template x-for="i in 3" :key="i">
+      <div class="rounded-xl border border-line bg-surface p-5">
+        <div class="skeleton mb-4 h-4 w-24"></div>
+        <div class="skeleton mb-2 h-8 w-16"></div>
+        <div class="skeleton h-2 w-full"></div>
+      </div>
+    </template>
+  </div>
+
+  <!-- error -->
+  <div x-show="!loading && error" x-cloak class="flex flex-col items-center gap-2 rounded-xl border border-line bg-surface px-5 py-12 text-center">
+    <i data-lucide="circle-alert" class="h-6 w-6 text-destructive"></i>
+    <p class="text-sm text-muted" x-text="error"></p>
+    <button @click="loadBalances()" class="mt-1 rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-body hover:bg-surface-2">Retry</button>
+  </div>
+
+  <!-- empty -->
+  <div x-show="!loading && !error && employeeId && rows.length === 0" x-cloak class="flex flex-col items-center gap-2 rounded-xl border border-line bg-surface px-5 py-12 text-center">
+    <i data-lucide="inbox" class="h-6 w-6 text-muted"></i>
+    <p class="text-sm text-muted">No leave balances for this employee.</p>
+  </div>
+
+  <!-- cards -->
+  <div x-show="!loading && !error && rows.length" x-cloak class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <template x-for="b in rows" :key="b.leave_type">
+      <div class="rounded-xl border border-line bg-surface p-5">
+        <div class="flex items-center justify-between">
+          <p class="text-sm font-medium text-ink" x-text="b.leave_type"></p>
+          <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+                :class="lowRemaining(b) ? window.hr.badge('pending') : window.hr.badge('approved')"
+                x-text="lowRemaining(b) ? 'Low' : 'OK'"></span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-1.5">
+          <span class="text-3xl font-semibold tracking-tight text-ink" x-text="fmt(b.remaining)"></span>
+          <span class="text-sm text-muted" x-text="'/ ' + fmt(b.quota) + ' days left'"></span>
+        </div>
+        <!-- progress bar shows USED portion; thin -->
+        <div class="mt-4 h-2 w-full overflow-hidden rounded-full bg-surface-2">
+          <div class="h-full rounded-full transition-all"
+               :class="lowRemaining(b) ? 'bg-status-pending-fg' : 'bg-status-approved-fg'"
+               :style="`width: ${usedPct(b)}%`"></div>
+        </div>
+        <p class="mt-2 text-xs text-muted" x-text="fmt(b.used) + ' used'"></p>
+      </div>
+    </template>
+  </div>
+</div>
+
+<script>
+  function balances() {
+    return {
+      employees: [], rows: [], employeeId: "", loading: false, error: "",
+
+      fmt(n) { return Number(n).toLocaleString(undefined, { maximumFractionDigits: 1 }); },
+
+      usedPct(b) {
+        if (!b.quota || b.quota <= 0) return 0;
+        return Math.min(100, Math.max(0, (b.used / b.quota) * 100));
+      },
+      lowRemaining(b) {
+        if (!b.quota || b.quota <= 0) return false;
+        return (b.remaining / b.quota) < 0.25;
+      },
+
+      async loadEmployees() {
+        try {
+          this.employees = (await window.hr.api("GET", "/api/employees")) || [];
+        } catch (e) {
+          this.error = e.message || "Failed to load employees.";
+        } finally { window.hr.icons(); }
+      },
+
+      async loadBalances() {
+        if (!this.employeeId) { this.rows = []; return; }
+        this.loading = true; this.error = "";
+        try {
+          this.rows = (await window.hr.api("GET", `/api/employees/${this.employeeId}/leave-balance`)) || [];
+        } catch (e) {
+          this.error = e.message || "Failed to load balances.";
+        } finally {
+          this.loading = false; window.hr.icons();
+        }
+      },
+    };
+  }
+</script>
+{% endblock %}

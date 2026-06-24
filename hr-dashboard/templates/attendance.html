@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Attendance · HR Dashboard{% endblock %}
+{% block heading %}Attendance{% endblock %}
+{% block content %}
+<div x-data="attendance()" x-init="loadEmployees()">
+
+  <div class="mb-6">
+    <h2 class="text-lg font-semibold text-ink">Attendance records</h2>
+    <p class="mt-1 text-sm text-muted">Select an employee to view their clock-in / clock-out history.</p>
+  </div>
+
+  <div class="mb-4 max-w-sm">
+    <label for="att-emp" class="mb-1.5 block text-sm font-medium text-ink">Employee</label>
+    <select id="att-emp" x-model="employeeId" @change="loadRecords()"
+            class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20">
+      <option value="">Choose an employee…</option>
+      <template x-for="e in employees" :key="e.id"><option :value="e.id" x-text="e.name + ' · ' + e.department"></option></template>
+    </select>
+  </div>
+
+  <div class="overflow-hidden rounded-xl border border-line bg-surface">
+    <div class="overflow-x-auto">
+      <table class="w-full min-w-[680px] text-left text-sm">
+        <thead>
+          <tr class="border-b border-line bg-surface-2/60 text-xs font-semibold uppercase tracking-wide text-muted">
+            <th class="px-5 py-3">Date</th>
+            <th class="px-5 py-3">Clock in</th>
+            <th class="px-5 py-3">Clock out</th>
+            <th class="px-5 py-3 text-right">Worked hours</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+          <template x-if="loading">
+            <template x-for="i in 4" :key="i">
+              <tr><td class="px-5 py-4" colspan="4"><div class="skeleton h-4 w-full max-w-xl"></div></td></tr>
+            </template>
+          </template>
+          <template x-if="!loading && !error && employeeId">
+            <template x-for="r in rows" :key="r.id">
+              <tr class="transition hover:bg-surface-2/40">
+                <td class="px-5 py-4 text-body" x-text="window.hr.fmtDate(r.date)"></td>
+                <td class="px-5 py-4 font-mono text-xs text-body" x-text="window.hr.fmtTime(r.clock_in)"></td>
+                <td class="px-5 py-4 font-mono text-xs text-body" x-text="r.clock_out ? window.hr.fmtTime(r.clock_out) : '—'"></td>
+                <td class="px-5 py-4 text-right font-mono text-body" x-text="workedHours(r)"></td>
+              </tr>
+            </template>
+          </template>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- prompt (no employee chosen) -->
+    <div x-show="!loading && !error && !employeeId" x-cloak class="flex flex-col items-center gap-2 px-5 py-14 text-center">
+      <i data-lucide="clock" class="h-7 w-7 text-muted"></i>
+      <p class="text-sm text-muted">Choose an employee above to see their attendance records.</p>
+    </div>
+    <div x-show="!loading && error" x-cloak class="flex flex-col items-center gap-2 px-5 py-12 text-center">
+      <i data-lucide="circle-alert" class="h-6 w-6 text-destructive"></i>
+      <p class="text-sm text-muted" x-text="error"></p>
+      <button @click="loadRecords()" class="mt-1 rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-body hover:bg-surface-2">Retry</button>
+    </div>
+    <div x-show="!loading && !error && employeeId && rows.length === 0" x-cloak class="flex flex-col items-center gap-2 px-5 py-12 text-center">
+      <i data-lucide="calendar-x" class="h-6 w-6 text-muted"></i>
+      <p class="text-sm text-muted">No attendance records for this employee.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+  function attendance() {
+    return {
+      employees: [], rows: [], employeeId: "", loading: false, error: "",
+
+      async loadEmployees() {
+        try {
+          this.employees = (await window.hr.api("GET", "/api/employees")) || [];
+        } catch (e) {
+          this.error = e.message || "Failed to load employees.";
+        } finally { window.hr.icons(); }
+      },
+
+      async loadRecords() {
+        if (!this.employeeId) { this.rows = []; return; }
+        this.loading = true; this.error = "";
+        try {
+          this.rows = (await window.hr.api("GET", "/api/attendance?employee_id=" + this.employeeId)) || [];
+        } catch (e) {
+          this.error = e.message || "Failed to load attendance.";
+        } finally {
+          this.loading = false; window.hr.icons();
+        }
+      },
+
+      workedHours(r) {
+        if (!r.clock_in || !r.clock_out) return "—";
+        const ms = new Date(r.clock_out) - new Date(r.clock_in);
+        if (isNaN(ms) || ms < 0) return "—";
+        return (ms / 3600000).toFixed(2) + " h";
+      },
+    };
+  }
+</script>
+{% endblock %}

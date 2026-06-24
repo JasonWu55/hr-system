@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Knowledge Base · HR Dashboard{% endblock %}
+{% block heading %}Knowledge Base{% endblock %}
+{% block content %}
+<div x-data="knowledge()" x-init="load()" class="grid gap-6 lg:grid-cols-[18rem,1fr]">
+
+  <!-- doc list -->
+  <aside class="rounded-xl border border-line bg-surface p-3">
+    <div class="mb-2 px-2 pt-1 text-xs font-semibold uppercase tracking-wide text-muted">
+      Policy documents (<span x-text="docs.length"></span>)
+    </div>
+    <div x-show="loading" class="space-y-2 p-2">
+      <template x-for="i in 6" :key="i"><div class="skeleton h-8 w-full"></div></template>
+    </div>
+    <nav class="space-y-1" x-show="!loading" x-cloak>
+      <template x-for="d in docs" :key="d.name">
+        <button @click="open(d)"
+          class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition"
+          :class="current && current.name === d.name ? 'bg-surface-2 text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'">
+          <i data-lucide="file-text" class="h-4 w-4 shrink-0"></i>
+          <span class="truncate" x-text="d.title"></span>
+        </button>
+      </template>
+      <p x-show="!docs.length" class="px-3 py-2 text-sm text-muted">No documents found.</p>
+    </nav>
+  </aside>
+
+  <!-- viewer -->
+  <section class="min-w-0 rounded-xl border border-line bg-surface p-6">
+    <div x-show="!current" x-cloak class="flex flex-col items-center gap-2 py-20 text-center">
+      <i data-lucide="book-open" class="h-7 w-7 text-muted"></i>
+      <p class="text-sm text-muted">Select a document to read the policy the HR agent answers from.</p>
+    </div>
+    <div x-show="current" x-cloak>
+      <div class="mb-4 flex items-center justify-between gap-3 border-b border-line pb-3">
+        <h2 class="text-lg font-semibold text-ink" x-text="current && current.title"></h2>
+        <span class="font-mono text-xs text-muted" x-text="current && current.name"></span>
+      </div>
+      <pre class="whitespace-pre-wrap break-words font-mono text-sm leading-relaxed text-body" x-text="content"></pre>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function knowledge() {
+    return {
+      docs: [], current: null, content: "", loading: true,
+      async load() {
+        try {
+          const r = await fetch("/api/knowledge");
+          this.docs = r.ok ? await r.json() : [];
+        } finally {
+          this.loading = false;
+          this.$nextTick(() => window.hr?.icons?.());
+        }
+      },
+      async open(d) {
+        this.current = d; this.content = "Loading…";
+        const r = await fetch("/api/knowledge/" + encodeURIComponent(d.name));
+        this.content = r.ok ? (await r.json()).content : "Failed to load document.";
+        this.$nextTick(() => window.hr?.icons?.());
+      },
+    };
+  }
+</script>
+{% endblock %}

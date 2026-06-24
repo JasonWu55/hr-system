@@ -1,0 +1,274 @@
+{% extends "base.html" %}
+{% block title %}API Keys · HR Dashboard{% endblock %}
+{% block heading %}API Keys{% endblock %}
+{% block content %}
+<div x-data="apiKeys()" x-init="load()">
+
+  <div class="mb-6 flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h2 class="text-lg font-semibold text-ink">Managed API keys</h2>
+      <p class="mt-1 max-w-xl text-sm text-muted">
+        Keys authenticate external consumers (incl. the MCP server) against the HR API. The secret is shown
+        <span class="font-medium text-body">only once</span> at creation — store it somewhere safe.
+      </p>
+    </div>
+    <button @click="openCreate()"
+            class="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+      <i data-lucide="plus" class="h-4 w-4"></i> Generate key
+    </button>
+  </div>
+
+  <!-- Table card -->
+  <div class="overflow-hidden rounded-xl border border-line bg-surface">
+    <div class="overflow-x-auto">
+      <table class="w-full min-w-[820px] text-left text-sm">
+        <thead>
+          <tr class="border-b border-line bg-surface-2/60 text-xs font-semibold uppercase tracking-wide text-muted">
+            <th class="px-5 py-3">Name</th>
+            <th class="px-5 py-3">Prefix</th>
+            <th class="px-5 py-3">Scopes</th>
+            <th class="px-5 py-3">Created</th>
+            <th class="px-5 py-3">Last used</th>
+            <th class="px-5 py-3">Status</th>
+            <th class="px-5 py-3 text-right">Action</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+          <!-- skeleton -->
+          <template x-if="loading">
+            <template x-for="i in 4" :key="i">
+              <tr>
+                <td class="px-5 py-4" colspan="7"><div class="skeleton h-4 w-full max-w-2xl"></div></td>
+              </tr>
+            </template>
+          </template>
+
+          <!-- rows -->
+          <template x-if="!loading && !error">
+            <template x-for="k in keys" :key="k.id">
+              <tr class="transition" :class="k.revoked ? 'opacity-50' : 'hover:bg-surface-2/40'">
+                <td class="px-5 py-4 font-medium text-ink" x-text="k.name"></td>
+                <td class="px-5 py-4"><span class="font-mono text-xs text-body" x-text="'hrk_' + k.prefix + '…'"></span></td>
+                <td class="px-5 py-4">
+                  <div class="flex flex-wrap gap-1">
+                    <template x-for="s in k.scopes.split(',')" :key="s">
+                      <span class="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs font-medium text-body" x-text="s.trim()"></span>
+                    </template>
+                  </div>
+                </td>
+                <td class="px-5 py-4 text-muted" x-text="window.hr.fmtDate(k.created_at)"></td>
+                <td class="px-5 py-4 text-muted" x-text="k.last_used_at ? window.hr.fmtDateTime(k.last_used_at) : 'Never'"></td>
+                <td class="px-5 py-4">
+                  <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium"
+                        :class="window.hr.badge(k.revoked ? 'revoked' : 'active')">
+                    <span class="h-1.5 w-1.5 rounded-full" :class="k.revoked ? 'bg-status-revoked-fg' : 'bg-status-approved-fg'"></span>
+                    <span x-text="k.revoked ? 'Revoked' : 'Active'"></span>
+                  </span>
+                </td>
+                <td class="px-5 py-4 text-right">
+                  <button x-show="!k.revoked" @click="revoke(k)"
+                          class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-destructive hover:bg-destructive/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/30">
+                    <i data-lucide="ban" class="h-4 w-4"></i> Revoke
+                  </button>
+                  <span x-show="k.revoked" class="text-xs text-muted">—</span>
+                </td>
+              </tr>
+            </template>
+          </template>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- error -->
+    <div x-show="!loading && error" x-cloak class="flex flex-col items-center gap-2 px-5 py-12 text-center">
+      <i data-lucide="circle-alert" class="h-6 w-6 text-destructive"></i>
+      <p class="text-sm text-muted" x-text="error"></p>
+      <button @click="load()" class="mt-1 rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-body hover:bg-surface-2">Retry</button>
+    </div>
+
+    <!-- empty -->
+    <div x-show="!loading && !error && keys.length === 0" x-cloak class="flex flex-col items-center gap-2 px-5 py-12 text-center">
+      <i data-lucide="key-round" class="h-6 w-6 text-muted"></i>
+      <p class="text-sm text-muted">No API keys yet. Generate one to get started.</p>
+    </div>
+  </div>
+
+  <!-- ===== Create modal ===== -->
+  <div x-show="createOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="create-title">
+    <div class="absolute inset-0 bg-ink/40" @click="createOpen = false"></div>
+    <div x-trap.noscroll="createOpen" @keydown.escape.window="createOpen && (createOpen = false)"
+         x-transition:enter="transition ease-out duration-200" x-transition:enter-start="scale-95 opacity-0" x-transition:enter-end="scale-100 opacity-100"
+         class="relative w-full max-w-md rounded-xl border border-line bg-surface p-6 shadow-xl">
+      <div class="mb-4 flex items-center justify-between">
+        <h3 id="create-title" class="text-base font-semibold text-ink">Generate API key</h3>
+        <button @click="createOpen = false" class="text-muted hover:text-ink" aria-label="Close"><i data-lucide="x" class="h-5 w-5"></i></button>
+      </div>
+
+      <form @submit.prevent="create()" class="space-y-4">
+        <div>
+          <label for="key-name" class="mb-1.5 block text-sm font-medium text-ink">Name</label>
+          <input id="key-name" x-model="form.name" type="text" placeholder="e.g. mcp-production"
+                 class="w-full rounded-lg border bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                 :class="formError ? 'border-destructive' : 'border-line'" />
+          <p x-show="formError" x-cloak class="mt-1 text-xs text-destructive" x-text="formError"></p>
+        </div>
+
+        <fieldset>
+          <legend class="mb-1.5 block text-sm font-medium text-ink">Scopes</legend>
+          <div class="space-y-2">
+            <label class="flex items-center gap-2.5 rounded-lg border border-line px-3 py-2 text-sm">
+              <input type="checkbox" x-model="form.read" class="h-4 w-4 rounded border-line text-primary focus:ring-primary/30" />
+              <span><span class="font-medium text-ink">read</span> <span class="text-muted">— list employees, leave, attendance, balances</span></span>
+            </label>
+            <label class="flex items-center gap-2.5 rounded-lg border border-line px-3 py-2 text-sm">
+              <input type="checkbox" x-model="form.write" class="h-4 w-4 rounded border-line text-primary focus:ring-primary/30" />
+              <span><span class="font-medium text-ink">write</span> <span class="text-muted">— create employees, approve/reject leave, clock</span></span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="flex justify-end gap-3 pt-2">
+          <button type="button" @click="createOpen = false"
+                  class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-body hover:bg-surface-2">Cancel</button>
+          <button type="submit" :disabled="submitting"
+                  class="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">
+            <i x-show="submitting" data-lucide="loader-circle" class="h-4 w-4 animate-spin"></i>
+            <span x-text="submitting ? 'Generating…' : 'Generate'"></span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== Reveal-once modal (NO backdrop / Esc dismissal) ===== -->
+  <div x-show="revealOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="reveal-title">
+    <div class="absolute inset-0 bg-ink/50"></div>
+    <div x-trap.noscroll="revealOpen"
+         x-transition:enter="transition ease-out duration-200" x-transition:enter-start="scale-95 opacity-0" x-transition:enter-end="scale-100 opacity-100"
+         class="relative w-full max-w-lg rounded-xl border border-line bg-surface p-6 shadow-xl">
+      <div class="mb-4 flex items-center gap-3">
+        <span class="flex h-10 w-10 items-center justify-center rounded-full bg-status-approved-bg">
+          <i data-lucide="check" class="h-5 w-5 text-status-approved-fg"></i>
+        </span>
+        <h3 id="reveal-title" class="text-base font-semibold text-ink">Key generated</h3>
+      </div>
+
+      <!-- amber callout -->
+      <div class="mb-4 flex items-start gap-2.5 rounded-lg bg-status-pending-bg px-3.5 py-3 text-sm text-status-pending-fg">
+        <i data-lucide="triangle-alert" class="mt-0.5 h-4 w-4 shrink-0"></i>
+        <p>This is the only time the full key is shown. Copy it now and store it securely — it <span class="font-semibold">won't be shown again</span>.</p>
+      </div>
+
+      <label class="mb-1.5 block text-sm font-medium text-ink">Your new API key</label>
+      <div class="flex items-stretch gap-2">
+        <input x-ref="secret" :value="newKey" type="text" readonly
+               class="flex-1 rounded-lg border border-line bg-surface-2 px-3 py-2 font-mono text-xs text-ink focus:outline-none focus:ring-2 focus:ring-primary/20"
+               @focus="$el.select()" />
+        <button @click="copyKey()"
+                class="inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                :class="copied ? 'border-status-approved-bg bg-status-approved-bg text-status-approved-fg' : 'border-line bg-surface text-body hover:bg-surface-2'">
+          <i :data-lucide="copied ? 'check' : 'copy'" class="h-4 w-4"></i>
+          <span x-text="copied ? 'Copied' : 'Copy'"></span>
+        </button>
+      </div>
+
+      <div class="mt-6 flex justify-end">
+        <button @click="finishReveal()"
+                class="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+          Done — I've saved it
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  function apiKeys() {
+    return {
+      loading: true, error: "", keys: [],
+      createOpen: false, submitting: false, formError: "",
+      form: { name: "", read: true, write: false },
+      revealOpen: false, newKey: "", copied: false,
+
+      async load() {
+        this.loading = true; this.error = "";
+        try {
+          this.keys = (await window.hr.api("GET", "/api/api-keys")) || [];
+          // newest first
+          this.keys.sort((a, b) => (b.id || 0) - (a.id || 0));
+        } catch (e) {
+          this.error = e.message || "Failed to load API keys.";
+        } finally {
+          this.loading = false; window.hr.icons();
+        }
+      },
+
+      openCreate() {
+        this.form = { name: "", read: true, write: false };
+        this.formError = "";
+        this.createOpen = true;
+        window.hr.icons();
+        this.$nextTick(() => document.getElementById("key-name")?.focus());
+      },
+
+      async create() {
+        this.formError = "";
+        if (!this.form.name.trim()) { this.formError = "Name is required."; return; }
+        const scopes = [];
+        if (this.form.read) scopes.push("read");
+        if (this.form.write) scopes.push("write");
+        if (scopes.length === 0) { this.formError = "Select at least one scope."; return; }
+        this.submitting = true;
+        try {
+          const res = await window.hr.api("POST", "/api/api-keys", { name: this.form.name.trim(), scopes });
+          this.createOpen = false;
+          this.newKey = res.key;
+          this.copied = false;
+          this.revealOpen = true;
+          window.hr.icons();
+        } catch (e) {
+          this.formError = e.message || "Failed to generate key.";
+        } finally {
+          this.submitting = false;
+        }
+      },
+
+      async copyKey() {
+        const ok = await window.hr.copy(this.newKey, this.$refs.secret);
+        if (ok) {
+          this.copied = true;
+          window.hr.icons();
+          window.hr.toast("API key copied to clipboard", "success");
+          setTimeout(() => { this.copied = false; window.hr.icons(); }, 2500);
+        } else {
+          window.hr.toast("Couldn't copy — select the field and copy manually", "error");
+        }
+      },
+
+      finishReveal() {
+        // secret leaves the DOM, then refresh the table
+        this.revealOpen = false;
+        this.newKey = "";
+        this.load();
+      },
+
+      async revoke(k) {
+        const ok = await window.hr.confirm({
+          title: "Revoke this key?",
+          body: `"${k.name}" will stop authenticating immediately. This cannot be undone.`,
+          confirmLabel: "Revoke key",
+          destructive: true,
+        });
+        if (!ok) return;
+        try {
+          await window.hr.api("POST", `/api/api-keys/${k.id}/revoke`);
+          k.revoked = true;
+          window.hr.toast(`Revoked "${k.name}"`, "success");
+        } catch (e) {
+          window.hr.toast(e.message || "Failed to revoke key", "error");
+        }
+      },
+    };
+  }
+</script>
+{% endblock %}

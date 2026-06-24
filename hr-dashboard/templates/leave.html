@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block title %}Leave Approvals · HR Dashboard{% endblock %}
+{% block heading %}Leave Approvals{% endblock %}
+{% block content %}
+<div x-data="leave()" x-init="load()">
+
+  <div class="mb-6">
+    <h2 class="text-lg font-semibold text-ink">Leave requests</h2>
+    <p class="mt-1 text-sm text-muted">Approve or reject pending requests. Approving decrements the employee's balance.</p>
+  </div>
+
+  <!-- status filter (segmented) -->
+  <div class="mb-4 inline-flex rounded-lg border border-line bg-surface p-1">
+    <template x-for="f in filters" :key="f.value">
+      <button @click="setFilter(f.value)"
+              class="rounded-md px-3.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+              :class="status === f.value ? 'bg-primary text-white' : 'text-muted hover:text-ink'"
+              x-text="f.label"></button>
+    </template>
+  </div>
+
+  <!-- table -->
+  <div class="overflow-hidden rounded-xl border border-line bg-surface">
+    <div class="overflow-x-auto">
+      <table class="w-full min-w-[860px] text-left text-sm">
+        <thead>
+          <tr class="border-b border-line bg-surface-2/60 text-xs font-semibold uppercase tracking-wide text-muted">
+            <th class="px-5 py-3">Employee</th>
+            <th class="px-5 py-3">Dates</th>
+            <th class="px-5 py-3 text-right">Days</th>
+            <th class="px-5 py-3">Reason</th>
+            <th class="px-5 py-3">Status</th>
+            <th class="px-5 py-3 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+          <template x-if="loading">
+            <template x-for="i in 4" :key="i">
+              <tr><td class="px-5 py-4" colspan="6"><div class="skeleton h-4 w-full max-w-2xl"></div></td></tr>
+            </template>
+          </template>
+          <template x-if="!loading && !error">
+            <template x-for="r in rows" :key="r.id">
+              <tr class="transition hover:bg-surface-2/40">
+                <td class="px-5 py-4 font-medium text-ink" x-text="empName(r.employee_id)"></td>
+                <td class="px-5 py-4">
+                  <span class="font-mono text-xs text-body" x-text="window.hr.fmtDate(r.start_date) + ' → ' + window.hr.fmtDate(r.end_date)"></span>
+                </td>
+                <td class="px-5 py-4 text-right font-mono text-body" x-text="r.days"></td>
+                <td class="px-5 py-4 max-w-[220px] truncate text-muted" :title="r.reason || ''" x-text="r.reason || '—'"></td>
+                <td class="px-5 py-4">
+                  <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize"
+                        :class="window.hr.badge(r.status)" x-text="r.status"></span>
+                </td>
+                <td class="px-5 py-4 text-right">
+                  <div x-show="r.status === 'pending'" class="flex justify-end gap-2">
+                    <button @click="approve(r)" :disabled="r._busy"
+                            class="inline-flex items-center gap-1.5 rounded-lg bg-status-approved-bg px-2.5 py-1.5 text-sm font-medium text-status-approved-fg hover:brightness-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300">
+                      <i data-lucide="check" class="h-4 w-4"></i> Approve
+                    </button>
+                    <button @click="openReject(r)" :disabled="r._busy"
+                            class="inline-flex items-center gap-1.5 rounded-lg bg-status-rejected-bg px-2.5 py-1.5 text-sm font-medium text-status-rejected-fg hover:brightness-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300">
+                      <i data-lucide="x" class="h-4 w-4"></i> Reject
+                    </button>
+                  </div>
+                  <span x-show="r.status !== 'pending'" class="text-xs text-muted">—</span>
+                </td>
+              </tr>
+            </template>
+          </template>
+        </tbody>
+      </table>
+    </div>
+
+    <div x-show="!loading && error" x-cloak class="flex flex-col items-center gap-2 px-5 py-12 text-center">
+      <i data-lucide="circle-alert" class="h-6 w-6 text-destructive"></i>
+      <p class="text-sm text-muted" x-text="error"></p>
+      <button @click="load()" class="mt-1 rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-body hover:bg-surface-2">Retry</button>
+    </div>
+    <div x-show="!loading && !error && rows.length === 0" x-cloak class="flex flex-col items-center gap-2 px-5 py-12 text-center">
+      <i data-lucide="calendar-check" class="h-6 w-6 text-muted"></i>
+      <p class="text-sm text-muted" x-text="'No ' + (status || 'leave') + ' requests.'"></p>
+    </div>
+  </div>
+
+  <!-- ===== Reject modal ===== -->
+  <div x-show="rejectOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="reject-title">
+    <div class="absolute inset-0 bg-ink/40" @click="rejectOpen = false"></div>
+    <div x-trap.noscroll="rejectOpen" @keydown.escape.window="rejectOpen && (rejectOpen = false)"
+         x-transition:enter="transition ease-out duration-200" x-transition:enter-start="scale-95 opacity-0" x-transition:enter-end="scale-100 opacity-100"
+         class="relative w-full max-w-md rounded-xl border border-line bg-surface p-6 shadow-xl">
+      <div class="mb-4 flex items-start gap-3">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-status-rejected-bg">
+          <i data-lucide="x" class="h-5 w-5 text-status-rejected-fg"></i>
+        </span>
+        <div>
+          <h3 id="reject-title" class="text-base font-semibold text-ink">Reject leave request</h3>
+          <p class="mt-1 text-sm text-muted" x-text="rejectTarget ? (empName(rejectTarget.employee_id) + ' · ' + rejectTarget.days + ' day(s)') : ''"></p>
+        </div>
+      </div>
+      <label for="reject-reason" class="mb-1.5 block text-sm font-medium text-ink">Reason <span class="font-normal text-muted">(optional)</span></label>
+      <textarea id="reject-reason" x-model="rejectReason" rows="3" placeholder="Why is this being rejected?"
+                class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"></textarea>
+      <div class="mt-5 flex justify-end gap-3">
+        <button @click="rejectOpen = false" class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-body hover:bg-surface-2">Cancel</button>
+        <button @click="confirmReject()" :disabled="rejectBusy"
+                class="inline-flex items-center gap-2 rounded-lg bg-destructive px-4 py-2 text-sm font-semibold text-white hover:bg-destructive/90 disabled:opacity-50">
+          <i x-show="rejectBusy" data-lucide="loader-circle" class="h-4 w-4 animate-spin"></i>
+          <span>Reject request</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // approver_id: there is no dedicated "admin" employee row in hr-api, so dashboard
+  // approvals are attributed to employee id 1 (a manager / 資深工程師). Documented in
+  // the subagent report. Swap to a config value if a real admin actor is added later.
+  const APPROVER_ID = 1;
+
+  function leave() {
+    return {
+      loading: true, error: "", rows: [], employees: [],
+      status: "pending",
+      filters: [
+        { value: "pending",  label: "Pending" },
+        { value: "approved", label: "Approved" },
+        { value: "rejected", label: "Rejected" },
+        { value: "",         label: "All" },
+      ],
+      rejectOpen: false, rejectTarget: null, rejectReason: "", rejectBusy: false,
+
+      empName(id) {
+        const e = this.employees.find((x) => x.id === id);
+        return e ? e.name : "#" + id;
+      },
+
+      setFilter(v) { this.status = v; this.load(); },
+
+      async load() {
+        this.loading = true; this.error = "";
+        try {
+          // load employees once (for name lookup) alongside the filtered leave list
+          const reqs = [window.hr.api("GET", "/api/leave" + (this.status ? "?status=" + this.status : ""))];
+          if (this.employees.length === 0) reqs.push(window.hr.api("GET", "/api/employees"));
+          const [leave, emps] = await Promise.all(reqs);
+          if (emps) this.employees = emps || [];
+          this.rows = (leave || [])
+            .map((r) => ({ ...r, _busy: false }))
+            .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+        } catch (e) {
+          this.error = e.message || "Failed to load leave requests.";
+        } finally {
+          this.loading = false; window.hr.icons();
+        }
+      },
+
+      async approve(r) {
+        // optimistic: flip status now, revert on failure
+        const prev = r.status;
+        r._busy = true; r.status = "approved";
+        try {
+          await window.hr.api("POST", `/api/leave/${r.id}/approve`, { approver_id: APPROVER_ID });
+          window.hr.toast(`Approved ${this.empName(r.employee_id)}'s leave`, "success");
+          // if a non-"all" filter is active the row no longer belongs here → drop it
+          if (this.status && this.status !== "approved") {
+            this.rows = this.rows.filter((x) => x.id !== r.id);
+          }
+        } catch (e) {
+          r.status = prev;
+          window.hr.toast(e.message || "Failed to approve", "error");
+        } finally {
+          r._busy = false; window.hr.icons();
+        }
+      },
+
+      openReject(r) {
+        this.rejectTarget = r;
+        this.rejectReason = "";
+        this.rejectOpen = true;
+        window.hr.icons();
+      },
+
+      async confirmReject() {
+        const r = this.rejectTarget;
+        if (!r) return;
+        this.rejectBusy = true;
+        const prev = r.status;
+        try {
+          await window.hr.api("POST", `/api/leave/${r.id}/reject`, { approver_id: APPROVER_ID });
+          r.status = "rejected";
+          this.rejectOpen = false;
+          window.hr.toast(`Rejected ${this.empName(r.employee_id)}'s leave`, "success");
+          if (this.status && this.status !== "rejected") {
+            this.rows = this.rows.filter((x) => x.id !== r.id);
+          }
+        } catch (e) {
+          r.status = prev;
+          window.hr.toast(e.message || "Failed to reject", "error");
+        } finally {
+          this.rejectBusy = false; window.hr.icons();
+        }
+      },
+    };
+  }
+</script>
+{% endblock %}

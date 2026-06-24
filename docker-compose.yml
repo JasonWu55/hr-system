@@ -1,0 +1,74 @@
+services:
+  hr-api:
+    build: ./hr-api
+    image: hr-api:latest
+    environment:
+      HR_DB_PATH: /data/hr.db
+      # admin token (dashboard auth) + legacy bearer shim (seeds a managed key == MCP_BEARER)
+      HR_ADMIN_TOKEN: ${HR_ADMIN_TOKEN}
+      MCP_BEARER: ${MCP_BEARER}
+    volumes:
+      - ./data:/data
+    ports:
+      - "${HR_API_PORT:-8001}:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8001/healthz').status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  hr-mcp:
+    build: ./hr-mcp
+    image: hr-mcp:latest
+    environment:
+      HR_API_URL: http://hr-api:8001
+      MCP_BEARER: ${MCP_BEARER}
+    ports:
+      - "${HR_MCP_PORT:-8000}:8000"
+    depends_on:
+      hr-api:
+        condition: service_healthy
+
+  hr-dashboard:
+    build: ./hr-dashboard
+    image: hr-dashboard:latest
+    # ADMIN_PASSWORD, DASHBOARD_SECRET, HR_ADMIN_TOKEN come from .env.
+    env_file: .env
+    environment:
+      # compose-internal service address overrides whatever .env had
+      HR_API_URL: http://hr-api:8001
+      DOCS_PATH: /app/docs
+    volumes:
+      # read-only view of the same policy docs the agent ingests into its KB
+      - ./agent/docs:/app/docs:ro
+    ports:
+      - "${HR_DASHBOARD_PORT:-8002}:8002"
+    depends_on:
+      hr-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8002/healthz').status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  agent-telegram:
+    build: ./agent
+    image: hr-agent-telegram:latest
+    # OLLAMA_HOST, OPENAI_*, LLM_MODEL, MCP_BEARER, VECTOR_DB, TELEGRAM_BOT_TOKEN
+    # all come from .env (Ollama is an EXTERNAL/remote server you point at).
+    env_file: .env
+    environment:
+      # compose-internal service addresses override whatever .env had
+      HR_API_URL: http://hr-api:8001
+      MCP_URL: http://hr-mcp:8000/mcp
+      AGENT_DB_PATH: /data/agent.db
+      LANCEDB_PATH: /data/lancedb
+      DOCS_PATH: /app/docs
+    volumes:
+      - ./data:/data
+    depends_on:
+      hr-mcp:
+        condition: service_started

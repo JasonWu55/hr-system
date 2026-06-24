@@ -1,0 +1,15 @@
+.env
+*.db
+*.sqlite
+*.sqlite-*
+__pycache__/
+*.pyc
+.venv/
+data/
+lancedb/
+.lancedb/
+ollama/
+
+# internal agent working dirs (contain NAS/deploy IPs, not project source)
+.whl/
+.codex-workflow/
